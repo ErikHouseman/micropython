@@ -1,0 +1,29 @@
+name: build-esp32
+on: workflow_dispatch
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: micropython/micropython
+          ref: v1.29.0
+      - name: Install deps
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build python3 \
+            pkg-config libffi-dev libssl-dev libusb-1.0-0-dev libncurses5-dev \
+            flex bison gperf libglib2.0-dev libpixman-1-dev
+      - name: Build mpy-cross
+        run: make -C mpy-cross
+      - name: Apply config
+        run: |
+          cd ports/esp32
+          echo "CONFIG_MBEDTLS_DYNAMIC_BUFFER=y" >> sdkconfig.defaults
+          echo "CONFIG_MBEDTLS_SSL_PROTO_DTLS=n" >> sdkconfig.defaults
+      - name: Build firmware
+        run: make -C ports/esp32 BOARD=ESP32_GENERIC -j$(nproc)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: firmware
+          path: ports/esp32/build-ESP32_GENERIC/firmware.bin
