@@ -1,0 +1,38 @@
+# =====================================================================
+# sdkconfig.board - ESP32 MicroPython board config for garage_main.py
+# =====================================================================
+#
+# Fixes:
+#   * tls FAIL: OSError(12,)  (mbedTLS ENOMEM on fragmented IDF heap)
+#     -> 4096-byte TLS record buffers instead of the stock 16384
+#        (requirement drops from ~40 KB to ~14 KB contiguous).
+#   * 1024-byte path MTU on the LTE WAN
+#     -> TCP MSS capped at 960, so every segment is <= 1000 bytes
+#        including headers, which fits inside the measured path.
+#
+# Build target assumed: ESP32 (GENERIC board), MicroPython v1.24.0,
+# ESP-IDF v5.2.2.
+
+# ---- mbedTLS: shrink the two record buffers -------------------------
+CONFIG_MBEDTLS_SSL_IN_CONTENT_LEN=4096
+CONFIG_MBEDTLS_SSL_OUT_CONTENT_LEN=4096
+
+# Allocate TLS buffers from the heap rather than statically.
+# (Default-on in IDF 5.x; explicit keeps it true on 4.x too.)
+CONFIG_MBEDTLS_DYNAMIC_BUFFER=y
+
+# ---- lwIP: cap TCP MSS to fit the 1024-byte LTE path ----------------
+# 960 + 40 (TCP + IPv4 headers) = 1000 bytes on the wire.
+# This is the only defence when the router has no MSS-clamp option
+# (SoyeaLink B628-350 hides it).
+CONFIG_LWIP_TCP_MSS=960
+
+# ---- lwIP: smaller socket buffers to reduce IDF-heap pressure -------
+# Safe on ESP32; drop these two lines if you ever target ESP32-S2/S3.
+CONFIG_LWIP_TCP_SND_BUF_DEFAULT=4096
+CONFIG_LWIP_TCP_WND_DEFAULT=4096
+
+# ---- Optional: reduce lwIP pbuf pressure ----------------------------
+# Uncomment if you still see OSError(12,) after the above.
+# CONFIG_LWIP_TCP_SND_QUEUELEN=8
+# CONFIG_LWIP_TCP_OOSEQ_MAX_PBUFS=2

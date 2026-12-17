@@ -1,0 +1,95 @@
+name: Build MicroPython ESP32 firmware
+
+on:
+  push:
+    branches: [ main ]
+    paths:
+      - 'firmware/sdkconfig.board'
+      - '.github/workflows/build-firmware.yml'
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+
+    env:
+      # Pin both versions: they must be a known-compatible pair.
+      MPY_VERSION:   v1.24.0
+      IDF_VERSION:   v5.2.2
+      BOARD:         GENERIC
+
+    steps:
+      - name: Checkout this repo
+        uses: actions/checkout@v4
+
+      - name: Cache ESP-IDF and tools
+        uses: actions/cache@v4
+        with:
+          path: ~/esp
+          key: esp-idf-${{ env.IDF_VERSION }}-${{ runner.os }}
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            git wget flex bison gperf cmake ninja-build ccache \
+            python3 python3-pip python3-venv python3-dev \
+            libffi-dev libssl-dev dfu-util libusb-1.0-0 \
+            pkg-config libncurses5-dev libncursesw5-dev
+
+      - name: Install ESP-IDF ${{ env.IDF_VERSION }}
+        run: |
+          if [ ! -d "$HOME/esp/esp-idf" ]; then
+            mkdir -p "$HOME/esp"
+            git clone -b ${IDF_VERSION} --recursive \
+              https://github.com/espressif/esp-idf.git "$HOME/esp/esp-idf"
+            "$HOME/esp/esp-idf/install.sh" esp32
+          fi
+          echo "ESP-IDF ready at $HOME/esp/esp-idf"
+
+      - name: Clone MicroPython ${{ env.MPY_VERSION }}
+        run: |
+          git clone --depth 1 --branch ${MPY_VERSION} \
+            https://github.com/micropython/micropython.git
+
+      - name: Copy board sdkconfig into MicroPython tree
+        run: |
+          cp firmware/sdkconfig.board \
+             micropython/ports/esp32/boards/${BOARD}/sdkconfig.board
+          echo "--- board file installed ---"
+          head -20 micropython/ports/esp32/boards/${BOARD}/sdkconfig.board
+
+      - name: Build mpy-cross (MicroPython bytecode cross-compiler)
+        run: |
+          cd micropython
+          make -C mpy-cross -j"$(nproc)"
+
+      - name: Build ESP32 firmware
+        run: |
+          # shellcheck disable=SC1091
+          source "$HOME/esp/esp-idf/export.sh"
+          cd micropython
+          make -C ports/esp32 BOARD=${BOARD} -j"$(nproc)"
+
+      - name: Verify the TLS fix made it into the build
+        run: |
+          cd micropython/ports/esp32
+          # These should appear in the generated sdkconfig
+          grep -E '^CONFIG_MBEDTLS_SSL_(IN|OUT)_CONTENT_LEN=' build-${BOARD}/sdkconfig
+          grep -E '^CONFIG_LWIP_TCP_MSS=' build-${BOARD}/sdkconfig
+          echo "--- IDF heap / module info from build ---"
+          ls -la build-${BOARD}/*.bin build-${BOARD}/*.elf
+
+      - name: Upload firmware artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-firmware-${{ github.sha }}
+          retention-days: 30
+          path: |
+            micropython/ports/esp32/build-GENERIC/firmware.bin
+            micropython/ports/esp32/build-GENERIC/firmware.elf
+            micropython/ports/esp32/build-GENERIC/firmware.map
+            micropython/ports/esp32/build-GENERIC/sdkconfig
