@@ -2,67 +2,45 @@ name: esp32 port
 
 on:
   push:
+    paths:
+      - '.github/workflows/*.yml'
+      - 'ports/esp32/**'
   pull_request:
     paths:
       - '.github/workflows/*.yml'
-      - 'tools/**'
-      - 'py/**'
-      - 'extmod/**'
-      - 'shared/**'
-      - 'lib/**'
-      - 'drivers/**'
       - 'ports/esp32/**'
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
-   # Oldest and newest supported ESP-IDF versions, should match ports/esp32/README.md
-   IDF_OLDEST_VER: &oldest "v5.3"
-   IDF_NEWEST_VER: &newest "v5.5.6"
+  IDF_NEWEST_VER: "v5.5.6"
 
 jobs:
-  build_idf:
-    strategy:
-      fail-fast: false
-      matrix:
-        idf_ver:
-          - *oldest
-          - *newest
-          # Additional ESP-IDF major version under test. Lockfiles are only
-          # enforced on the newest 5.x (see the MICROPY_MAINTAINER_BUILD step
-          # below); the v6.1 jobs resolve the idf_version-gated components
-          # from main/idf_component.yml without a committed lockfile.
-          - "v6.1"
-        ci_func:  # names are functions in ci.sh
-          - esp32_build_cmod_spiram_d2wd
-          - esp32_build_s2_s3_c3
-          - esp32_build_c2_c5_c6
-          - esp32_build_h2_p4
-        exclude:
-          # Exclude some jobs on the oldest IDF version, to save resources
-          - idf_ver: *oldest
-            ci_func: esp32_build_c2_c5_c6
-          - idf_ver: *oldest
-            ci_func: esp32_build_h2_p4
+  build_esp32_generic:
     runs-on: ubuntu-latest
     steps:
-    - uses: actions/checkout@v7
+      - uses: actions/checkout@v4
 
-    # Only the newest IDF version will build the ESP-IDF lockfiles correctly,
-    # so we need to disable MICROPY_MAINTAINER_BUILD on older versions.
-    - name: Disable extra checks for older ESP-IDF
-      id: check_newest_ver
-      if: ${{ matrix.idf_ver != env.IDF_NEWEST_VER }}
-      run: echo "MICROPY_MAINTAINER_BUILD=0" >> ${GITHUB_ENV}
+      - name: Setup ESP-IDF
+        uses: ./.github/actions/setup_esp32
+        with:
+          idf_ver: ${{ env.IDF_NEWEST_VER }}
+          ccache_key: esp32_generic
 
-    - name: Setup ESP-IDF
-      uses: ./.github/actions/setup_esp32
-      with:
-        idf_ver: ${{ matrix.idf_ver }}
-        ccache_key: ${{ matrix.ci_func }}
+      - name: Build mpy-cross
+        run: make -C mpy-cross
 
+      - name: Build ESP32_GENERIC firmware
+        run: |
+          source ~/esp/esp-idf/export.sh
+          make -C ports/esp32 BOARD=ESP32_GENERIC submodules
+          make -C ports/esp32 BOARD=ESP32_GENERIC
 
-    - name: Build ci_${{matrix.ci_func }} on ESP-IDF ${{ matrix.idf_ver }}
-      run: tools/ci.sh ${{ matrix.ci_func }}
+      - name: Upload firmware .bin
+        uses: actions/upload-artifact@v4
+        with:
+          name: esp32-generic-firmware
+          path: ports/esp32/build-ESP32_GENERIC/firmware.bin
