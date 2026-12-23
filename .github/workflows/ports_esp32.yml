@@ -32,8 +32,7 @@ jobs:
 
       - name: Build ESP32_GENERIC firmware
         run: |
-          source tools/ci.sh
-          IDF_VER=${{ env.IDF_NEWEST_VER }} ci_esp32_idf_setup
+          source ./esp-idf/export.sh
           make -C mpy-cross
           make -C ports/esp32 BOARD=ESP32_GENERIC submodules
           make -C ports/esp32 BOARD=ESP32_GENERIC
