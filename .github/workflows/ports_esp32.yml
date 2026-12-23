@@ -22,7 +22,7 @@ jobs:
   build_esp32_generic:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Setup ESP-IDF
         uses: ./.github/actions/setup_esp32
@@ -30,12 +30,11 @@ jobs:
           idf_ver: ${{ env.IDF_NEWEST_VER }}
           ccache_key: esp32_generic
 
-      - name: Build mpy-cross
-        run: make -C mpy-cross
-
       - name: Build ESP32_GENERIC firmware
         run: |
-          source ~/esp/esp-idf/export.sh
+          source tools/ci.sh
+          ci_esp32_idf_setup
+          make -C mpy-cross
           make -C ports/esp32 BOARD=ESP32_GENERIC submodules
           make -C ports/esp32 BOARD=ESP32_GENERIC
 
